@@ -684,6 +684,10 @@ int& app::Dialog::count() { return n; }
 void app::ui::Panel::show() { draw(); }
 app::Dialog::~Dialog() {}
 bool app::Dialog::operator==(const Dialog& o) const { return n == o.n; }
+app::ui::Panel* app::ui::Panel::get() { return nullptr; }
+app::ui::Panel::~Panel() {}
+void app::ui::Panel::Row::refresh() {}
+int& counter() { static int c; return c; }
 "#;
         let f = extract("dialog.cpp", Some(Lang::Cpp), src);
         let n = names(&f);
@@ -696,6 +700,10 @@ bool app::Dialog::operator==(const Dialog& o) const { return n == o.n; }
             "method:Panel.show",
             "method:Dialog.~Dialog",
             "method:Dialog.operator==",
+            "method:Panel.get",
+            "method:Panel.~Panel",
+            "method:Row.refresh",
+            "function:counter",
         ] {
             assert!(n.contains(&want.to_string()), "{want} missing from {n:?}");
         }
