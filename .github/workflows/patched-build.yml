@@ -1,0 +1,61 @@
+# Builds repomap with the C++ qualified-method fix (SylphxAI/repomap#213)
+# for macOS and Windows until upstream releases it. Runs only on this branch.
+name: patched-build
+on:
+  push:
+    branches: [patched-build]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test -p sylphx-repomap-core --locked
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, asset: repomap-darwin-arm64, ext: "" }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: repomap-darwin-x64, ext: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: repomap-win32-x64, ext: ".exe" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked -p sylphx-repomap --target ${{ matrix.target }}
+      - name: Smoke test
+        shell: bash
+        run: |
+          bin="$PWD/target/${{ matrix.target }}/release/repomap${{ matrix.ext }}"
+          "$bin" --version
+          mkdir smoke && printf 'namespace app { class Dialog { public: void refreshAll(); }; }\nvoid app::Dialog::refreshAll() {}\n' > smoke/x.cpp
+          (cd smoke && REPOMAP_EMBED=0 "$bin" search refreshAll --kind method) | tee out.txt
+          grep -q 'method Dialog.refreshAll' out.txt
+          cp "$bin" ${{ matrix.asset }}${{ matrix.ext }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}${{ matrix.ext }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.9.0-cpp.${{ github.run_number }}"
+          gh release create "$tag" dist/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --prerelease --title "$tag" \
+            --notes "repomap 1.9.0 plus the C++ qualified-method fix from SylphxAI/repomap#213. Built from ${{ github.sha }}."
